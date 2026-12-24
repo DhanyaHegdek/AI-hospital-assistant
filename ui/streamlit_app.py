@@ -5,6 +5,8 @@ import streamlit as st
 
 API = os.environ.get("API_URL", "http://localhost:8000").rstrip("/")
 ROLES = {"Visitor": None, "Patient": "patient1", "Doctor": "doctor1", "Nurse": "nurse1"}
+if os.environ.get("SHOW_ADMIN") == "true":  # for your own computer only
+    ROLES["Admin"] = "admin"
 
 st.title("Hospital AI Assistant")
 st.caption("Demo with synthetic data. Not for medical use.")
@@ -22,6 +24,15 @@ if role in ("Nurse", "Doctor") and st.sidebar.button("Check available beds"):
         st.dataframe(r.json(), hide_index=True)
     except (requests.RequestException, ValueError):
         st.error("Could not load the beds. Please try again in a minute.")
+
+
+if role == "Admin" and st.sidebar.button("Recent requests"):
+    try:
+        r = requests.get(f"{API}/traces", headers={"X-Demo-User": ROLES[role]}, timeout=120)
+        r.raise_for_status()
+        st.dataframe(r.json(), hide_index=True)
+    except (requests.RequestException, ValueError) as e:
+        st.error(f"Could not load recent requests: {e}")
 
 for who, text in st.session_state.messages:
     st.chat_message(who).text(text)

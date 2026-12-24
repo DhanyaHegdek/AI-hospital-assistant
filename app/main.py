@@ -7,7 +7,7 @@ import psycopg
 from fastapi import Depends, FastAPI, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from . import agent, guard
+from . import agent, guard, traces
 from .answer import answer_question
 from .db import get_conn
 from .retrieval.search import search
@@ -113,6 +113,13 @@ def confirm_action(req: ConfirmRequest, caller: Caller = Depends(get_caller),
     return {"answer": message}
 
 
+@app.get("/traces")
+def recent_traces(caller: Caller = Depends(get_caller)):
+    if caller.role != "admin":
+        raise HTTPException(status_code=403, detail="Admins only.")
+    with get_conn() as conn:
+        return traces.recent(conn)
+    
 class AskRequest(BaseModel):
     question: str = Field(min_length=2, max_length=1000)
     conversation_id: str | None = None
