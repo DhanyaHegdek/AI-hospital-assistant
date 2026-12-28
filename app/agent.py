@@ -129,6 +129,13 @@ TOOLS = {
         STAFF_ROLES,
         lambda role: ({"department": {"type": "string", "description": "Optional department, e.g. ICU."}}, []),
         lambda a, c: {"department": _text(a, "department")}),
+    "get_doctor_schedule": ToolSpec(
+        h.get_doctor_schedule, "Nurses and admins. A doctor's booked appointments on one date, with patient names.",
+        frozenset({"nurse", "admin"}),
+        lambda role: ({"doctor_id": {"type": "integer", "description": "The doctor's id, from find_doctors."},
+                       "date": {"type": "string", "description": "The date, like 2026-12-28."}},
+                      ["doctor_id", "date"]),
+        lambda a, c: {"doctor_id": _int(a, "doctor_id"), "day": _date(a, "date")}),
     "list_my_patients": ToolSpec(
         h.list_my_patients, "Doctors only. The patients assigned to the signed-in doctor.",
         frozenset({"doctor"}), _no_params, lambda a, c: {}),

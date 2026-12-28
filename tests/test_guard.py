@@ -19,4 +19,5 @@ def test_the_rate_limit_and_the_user_list(monkeypatch):
     guard.check_rate()
     with pytest.raises(HTTPException):
         guard.check_rate()
+    monkeypatch.delenv("DEMO_USERS", raising=False)
     assert guard.allowed_user("nurse1") and not guard.allowed_user("admin")

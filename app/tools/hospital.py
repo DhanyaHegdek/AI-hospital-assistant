@@ -134,6 +134,20 @@ def check_slots(conn, caller, doctor_id, day):
     free = [s for s in grid if s not in taken and s > now]
     return {**base, "free_slots": [s.strftime("%H:%M") for s in free]}
 
+def get_doctor_schedule(conn, caller, doctor_id, day):
+    """Nurses and admins. A doctor's booked times on one date, with patient names only."""
+    _require(caller, {"nurse", "admin"}, "see a doctor's schedule")
+    _check_doctor(conn, doctor_id)
+    start = datetime.combine(day, time.min, HOSPITAL_TZ)
+    rows = _rows(conn,
+                 "SELECT a.slot_start, p.full_name AS patient FROM appointments a "
+                 "JOIN patients p ON p.id = a.patient_id "
+                 "WHERE a.doctor_id = %s AND a.status = 'confirmed' "
+                 "AND a.slot_start >= %s AND a.slot_start < %s ORDER BY a.slot_start",
+                 (doctor_id, start, start + timedelta(days=1)))
+    booked = [{"time": r["slot_start"].astimezone(HOSPITAL_TZ).strftime("%H:%M"),
+               "patient": r["patient"]} for r in rows]
+    return {"doctor_id": doctor_id, "date": day.isoformat(), "appointments": booked}
 
 def list_my_patients(conn, caller):
     """Doctors only. The patients assigned to this doctor, with their bed if admitted."""
