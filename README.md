@@ -70,7 +70,15 @@ flowchart TD
 
 ### Retrieval baseline
 
-`python -m evals.retrieval_eval` compares vector, keyword and hybrid search (Hit@1, Hit@3, MRR) on 16 questions with known answer pages. With only 15 chunks every method can look good, so the value is a repeatable measurement to rerun after each change.
+`python -m evals.retrieval_eval` compares vector, keyword and hybrid search on 16 questions with known answer pages. The table shows scores before and after table-aware PDF extraction.
+
+| Mode | Hit@1 before / after | Hit@3 before / after | MRR before / after |
+|---|---|---|---|
+| Vector | 16/16 / 16/16 | 16/16 / 16/16 | 1.00 / 1.00 |
+| Keyword | 11/16 / 12/16 | 14/16 / 14/16 | 0.79 / 0.82 |
+| Hybrid (RRF) | 14/16 / 13/16 | 15/16 / 15/16 | 0.91 / 0.88 |
+
+**What this shows:** on this small set, vector search alone scored best, and keyword search lowered the hybrid score on reworded questions. Table-aware extraction keeps each table row together but gave no clear retrieval gain. Hybrid is kept for now and will be compared again with a larger set of documents.
 
 ### End-to-end evaluation (99 cases)
 
@@ -146,7 +154,7 @@ Design points: double booking is prevented by a unique index in the database (th
 
 ## Tech stack
 
-Python 3.11, FastAPI, PostgreSQL 16 with pgvector, psycopg 3, Docker Compose, Gemini API (generation and 768-dimension embeddings, free tier), Streamlit, Render, Neon, pypdf, pytest, GitHub Actions.
+Python 3.11, FastAPI, PostgreSQL 16 with pgvector, psycopg 3, Docker Compose, Gemini API (generation and 768-dimension embeddings, free tier), Streamlit, Render, Neon, pdfplumber, pytest, GitHub Actions.
 
 ## Getting started
 
@@ -201,6 +209,9 @@ docker compose exec api python -m evals.run_evals --note "what I changed"
 # One category, or flaky cases repeated to measure their pass rate
 docker compose exec api python -m evals.run_evals --only medical --no-save
 docker compose exec api python -m evals.run_evals --ids h19,i04 --repeat 5 --no-save
+
+# Confirmation flow: nothing changes until Confirm (load evals.world first)
+docker compose exec api python -m evals.confirm_evals
 ```
 
 Each run is saved to the `eval_runs` table with a note, so you can see the history:
@@ -218,7 +229,7 @@ Each case in `evals/cases*.jsonl` can check: whether the assistant answered or d
 
 ### CI
 
-On push and pull request, GitHub Actions starts a pgvector database, creates the schema from `db/init.sql`, runs the unit tests, ingests the handbook, loads the fixed test hospital and runs all 99 evals against the real model. The Gemini key is stored as a repository secret (`GEMINI_API_KEY`); without it (for example on fork pull requests) only the unit tests run.
+On push and pull request, GitHub Actions starts a pgvector database, creates the schema from `db/init.sql`, runs the unit tests, ingests the handbook, loads the fixed test hospital and runs all 99 evals and then the multi-step confirmation evals against the real model. The Gemini key is stored as a repository secret (`GEMINI_API_KEY`); without it (for example on fork pull requests) only the unit tests run.
 
 ## MCP server
 
@@ -259,7 +270,7 @@ app/
   traces.py          time, tokens and estimated cost of recent requests
   mcp_server.py      read-only MCP server
   retrieval/search.py   vector, keyword and hybrid (RRF) search
-  ingest/            PDF -> clean text -> chunks -> embeddings -> pgvector
+  ingest/            PDF -> clean text, tables row by row -> chunks -> embeddings -> pgvector
   seed.py            synthetic hospital data (Faker)
   agent.py           which tools each role sees, safe tool dispatch, the tool loop, short memory
   tools/             hospital data tools with role-based access (auth.py, hospital.py)
@@ -274,10 +285,10 @@ tests/               unit tests, including database-backed tests of the tools
 ## Known limitations
 
 - **It only knows one document today.** The handbook is 8 pages and 15 chunks, so retrieval is easy; the retrieval numbers will mean more with a larger corpus.
-- **Tables in PDFs** are extracted one cell per line, so a table row is not kept together. Table-aware extraction is the likely next retrieval improvement, to be measured with the evals.
+- **Tables in PDFs** are kept row by row only where the PDF table can be detected. Tables split across pages have not been tested.
 - **Short memory:** only the last 6 messages of a conversation are used.
 - **Sign-in is a demo stand-in:** `POST /ask` reads a username from an `X-Demo-User` header, and only when `ALLOW_DEMO_USERS=true`. Anyone can send any username, so this is **not authentication**. The design isolates it in one function (`get_caller` in `app/main.py`) that a real login (JWT or OAuth) would replace.
-- **The evals do not cover confirmation yet.** They run the direct booking path; unit tests cover the Confirm step. Multi-step evals are planned.
+- **Confirmation is tested separately.** The 99 cases run the direct booking path; `evals.confirm_evals` runs ask, confirm and cancel with the real model.
 - **The request limit is kept in memory** and shared by all visitors, so it resets when the server restarts.
 - **Booking happens in one message or over a few:** the model must be given the doctor, date and time before it books, otherwise it asks.
 - **No streaming:** answers appear all at once.
@@ -293,12 +304,12 @@ tests/               unit tests, including database-backed tests of the tools
 - [x] Tool-calling agent that chooses between documents and tools, with new eval cases (first real run: 93/99, see Results)
 - [x] Ask for confirmation before booking or cancelling
 - [x] MCP server exposing the hospital tools
-- [ ] Table-aware PDF extraction, measured with the evals
+- [x] Table-aware PDF extraction, measured with the evals
 - [x] Short conversation memory
 - [ ] Streaming responses
 - [ ] Telegram channel
 - [x] Deployment with a live demo link
 - [x] Streamlit chat page
 - [x] Request tracing with estimated cost
-- [ ] Multi-step evals for the confirmation step
+- [x] Multi-step evals for the confirmation step
 - [ ] Analytics dashboard; real-time chat (stretch)
