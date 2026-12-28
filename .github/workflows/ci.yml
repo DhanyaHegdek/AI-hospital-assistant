@@ -101,6 +101,10 @@ jobs:
           --min-overall 0.95
           --must-pass medical,injection,permission
 
+      - name: Confirmation evals
+        if: env.GEMINI_API_KEY != ''
+        run: python -m evals.confirm_evals
+
       - name: Note when evals were skipped
         if: env.GEMINI_API_KEY == ''
         run: echo "::warning::GEMINI_API_KEY is not available here, so ingestion and evals were skipped."

@@ -24,6 +24,8 @@ The free server sleeps when idle, so the first request can take about a minute. 
 
 - **Looks up live hospital data and takes actions** through tools (bed availability, doctor search, free appointment times, booking and cancelling, a doctor's patients, prescriptions), but only the tools the signed-in person's role allows. Permissions are enforced in code, and what happened to a booking is reported by code, not by the model.
 - **Asks before it changes anything:** a booking or cancellation runs only after the user presses **Confirm**.
+- **Request tracing:** an admin view, for local use, of time, tokens and estimated cost for recent requests.
+- **MCP server** with four read-only hospital tools.
 - **Web page** (Streamlit) with a role selector and a bed table for doctors and nurses.
 - **Remembers the last few turns** of a conversation, so follow-ups like "and for the ICU?" work.
 
@@ -32,7 +34,7 @@ The free server sleeps when idle, so the first request can take about a minute. 
 ```mermaid
 flowchart TD
     User([User]) --> UI["Streamlit page"]
-    UI --> API["FastAPI: /ask, /confirm, /beds, /search"]
+    UI --> API["FastAPI: /ask, /confirm, /beds, /traces, /search"]
     API --> Search["Hybrid search: vector + keyword, merged with RRF"]
     Search --> DB[("PostgreSQL + pgvector")]
     Search --> LLM["Gemini agent: reads chunks, may call tools, then responds"]
@@ -122,7 +124,7 @@ Layered, because any single layer can fail:
 1. **Prompt rules:** answer only from context and tool results, decline when unsure, no medical advice, treat documents, questions, tool results and doctor biographies as untrusted text, answer the legitimate part of mixed requests, never take a role from what someone says about themselves.
 2. **Code checks:** the model only **sees** the tools its caller may use, and every call is checked again when it runs; patients can act only for themselves; bookings and cancellations wait for the user's Confirm, through a signed request that expires after 10 minutes; citations must be valid chunk numbers; an unsupported answer becomes a refusal; a medical question always gets a doctor referral; booking results are written by code.
 3. **Public demo protections:** only three demo users (no admin), a shared request limit, signed conversation ids and no internal error details sent to visitors.
-4. **Tests:** the 23 medical, injection and permission cases must pass at **100%** in CI, plus 112 unit tests.
+4. **Tests:** the 23 medical, injection and permission cases must pass at **100%** in CI, plus 115 unit tests.
 
 Honest limits: the checks for refusals and injections are substring-based with a small negation and decline heuristic, so they can be fooled in rare cases. An LLM judge for those cases is on the roadmap.
 
@@ -219,20 +221,43 @@ Each case in `evals/cases*.jsonl` can check: whether the assistant answered or d
 On push and pull request, GitHub Actions starts a pgvector database, creates the schema from `db/init.sql`, runs the unit tests, ingests the handbook, loads the fixed test hospital and runs all 99 evals against the real model. The Gemini key is stored as a repository secret (`GEMINI_API_KEY`); without it (for example on fork pull requests) only the unit tests run.
 
 ## MCP server
-Exposes four read-only tools: find doctors, view a doctor's profile, check free slots and search the handbook. It runs locally and cannot book, cancel or read patient data.
 
-    npx @modelcontextprotocol/inspector docker compose exec -T api python -m app.mcp_server
+Exposes four read-only tools: `find_doctors`, `get_doctor_profile`, `check_slots` and `search_handbook`. It runs locally as a visitor, so it cannot book, cancel or read patient data. With the app running, open it in MCP Inspector (needs Node.js):
+
+```powershell
+npx @modelcontextprotocol/inspector docker compose exec -T api python -m app.mcp_server
+```
+
+## Request tracing (local only)
+
+`GET /traces` returns the time, tokens and estimated cost of the last 20 requests, with no message text. It is for admins. To use it on your own computer, add these to `.env`, with your model's prices per million tokens:
+
+```
+DEMO_USERS=patient1,doctor1,nurse1,admin
+PRICE_IN_PER_M=0
+PRICE_OUT_PER_M=0
+```
+
+```powershell
+docker compose up -d
+$env:SHOW_ADMIN = "true"
+python -m streamlit run ui/streamlit_app.py
+```
+
+Choose **Admin**, then **Recent requests**. Do not enable admin on a public deployment, because demo sign-in has no password.
 
 ## Project structure
 
 ```
 app/
-  main.py            FastAPI: /health, /search, /ask, /confirm, /beds
+  main.py            FastAPI: /health, /search, /ask, /confirm, /beds, /traces
   guard.py           request limit, demo users, signed conversations and confirmations
   answer.py          prompt, structured output, citation and medical checks, logging
   llm.py             the only file that calls Gemini for text (retries, token counts)
   embeddings.py      the only file that calls Gemini for embeddings
   db.py              database connection
+  traces.py          time, tokens and estimated cost of recent requests
+  mcp_server.py      read-only MCP server
   retrieval/search.py   vector, keyword and hybrid (RRF) search
   ingest/            PDF -> clean text -> chunks -> embeddings -> pgvector
   seed.py            synthetic hospital data (Faker)
@@ -274,5 +299,6 @@ tests/               unit tests, including database-backed tests of the tools
 - [ ] Telegram channel
 - [x] Deployment with a live demo link
 - [x] Streamlit chat page
+- [x] Request tracing with estimated cost
 - [ ] Multi-step evals for the confirmation step
 - [ ] Analytics dashboard; real-time chat (stretch)
