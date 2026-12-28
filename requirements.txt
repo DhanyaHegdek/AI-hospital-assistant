@@ -7,3 +7,4 @@ google-genai
 tzdata
 pytest
 mcp[cli]<2
+pdfplumber

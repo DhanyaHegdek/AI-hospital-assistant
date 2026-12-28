@@ -1,0 +1,8 @@
+from app.ingest.pdf import read_pages
+
+
+def test_each_table_row_stays_on_one_line():
+    pages = read_pages("docs/sample_hospital_patient_handbook.pdf")
+    assert len(pages) == 8
+    assert "Department: Cardiology | Ward: Cardiology Ward | Beds: 10" in pages[1]
+    assert "Item: OPD consultation (first visit) | Fee: Rs. 500" in pages[5]
