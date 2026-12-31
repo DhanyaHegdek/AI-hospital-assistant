@@ -42,7 +42,7 @@ def vector_search(question, limit=20):
     return [_to_result(r) for r in rows]
 # <=> operator calculates cosine distance between two vectors
 
-def keyword_search(question, limit=20):
+def keyword_search(question, limit=20): 
     sql = """
         WITH q AS (
             SELECT to_tsquery('english',
@@ -61,7 +61,7 @@ def keyword_search(question, limit=20):
         rows = conn.execute(sql, (question, limit)).fetchall()
     return [_to_result(r) for r in rows]
 
-
+# Reciprocal Rank Fusion score= 1/(k+rank) where k is a constant (RRF_K) and rank is the position of the result in the list. The higher the rank (lower number), the higher the score.
 def rrf(result_lists, rrf_k=RRF_K):
     fused = {}
     for name, results in result_lists.items():

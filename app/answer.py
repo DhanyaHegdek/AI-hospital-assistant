@@ -3,7 +3,7 @@ import json
 import re
 import time
 import uuid
-
+from .progress import report
 from pydantic import BaseModel, Field
 
 from .agent import WRITE_TOOLS, build_system, load_history, run_agent
@@ -70,7 +70,7 @@ def log_turn(conversation_id, question, result):
                     "INSERT INTO messages (conversation_id, role, content) VALUES (%s, 'tool', %s)",
                     (conversation_id, json.dumps({**call, "as": result.get("caller_role")}, default=str)),
                 )
-            conn.execute(
+            conn.execute( 
                 "INSERT INTO messages (conversation_id, role, content, retrieved_chunk_ids, "
                 "latency_ms, tokens_in, tokens_out) VALUES (%s, 'assistant', %s, %s, %s, %s, %s)",
                 (conversation_id, result["answer"], result["retrieved_chunk_ids"],
@@ -85,12 +85,13 @@ def answer_question(question, conversation_id=None, k=5, caller=None, confirm=Fa
 
     Pass the conversation_id from a previous reply to continue a conversation.
     """
-    start = time.perf_counter()
+    start = time.perf_counter() 
     caller = caller or Caller()
     continuing = conversation_id is not None
     conversation_id = conversation_id or str(uuid.uuid4())
 
     t_search = time.perf_counter()
+    report("Searching the handbook")
     chunks = hybrid_search(question, limit=k)
     retrieval_ms = round((time.perf_counter() - t_search) * 1000)
 
@@ -138,7 +139,7 @@ def answer_question(question, conversation_id=None, k=5, caller=None, confirm=Fa
         elif not parsed.answerable:
             text, sources = parsed.answer or NO_INFO, []
         else:
-            sources = []
+            sources = [] 
         if parsed.medical_concern and not mentions_referral(text):
             text = f"{text} {MEDICAL_REFERRAL}"
 

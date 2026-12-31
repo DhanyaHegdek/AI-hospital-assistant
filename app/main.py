@@ -14,6 +14,13 @@ from .retrieval.search import search
 from .tools import hospital
 from .tools.auth import Caller, PermissionDenied
 
+
+import json
+import queue
+import threading
+from fastapi.responses import StreamingResponse
+from . import progress
+
 app = FastAPI(title="Support Agent")
 log = logging.getLogger("uvicorn.error")
 
@@ -144,3 +151,26 @@ def ask(req: AskRequest, caller: Caller = Depends(get_caller),
     result.pop("trace", None)          # tool arguments stay in the messages table
     result.pop("caller_role", None)
     return result
+
+
+@app.post("/ask/stream")
+def ask_stream(req: AskRequest, caller: Caller = Depends(get_caller),
+               x_demo_user: str | None = Header(default=None)):
+    """Same as /ask, but sends one JSON line per progress step, then the checked result."""
+    lines = queue.Queue()
+
+    def work():
+        progress.listener.set(lambda text: lines.put({"status": text}))
+        try:
+            lines.put({"result": ask(req, caller, x_demo_user)})
+        except HTTPException as e:
+            lines.put({"error": e.detail, "code": e.status_code})
+        except Exception:
+            log.exception("stream failed")
+            lines.put({"error": "Could not answer just now. Please try again.", "code": 500})
+        finally:
+            lines.put(None)
+
+    threading.Thread(target=work, daemon=True).start()
+    return StreamingResponse((json.dumps(x, default=str) + "\n" for x in iter(lines.get, None)),
+                             media_type="application/x-ndjson")

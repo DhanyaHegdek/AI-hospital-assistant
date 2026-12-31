@@ -11,7 +11,7 @@ from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Callable
-
+from .progress import STEPS, report
 from google.genai import types
 
 from .llm import generate_step
@@ -312,7 +312,7 @@ def _text_of(resp):
     return "".join(p.text for p in (parts or []) if getattr(p, "text", None))
 
 
-def run_agent(system, user_prompt, caller, conn, history=None, max_steps=MAX_STEPS, confirm=False):
+def  run_agent(system, user_prompt, caller, conn, history=None, max_steps=MAX_STEPS, confirm=False):
     """Run the tool loop. Returns (final, trace, usage).
 
     final is the arguments of the `respond` call (or None if the model never finished);
@@ -340,6 +340,7 @@ def run_agent(system, user_prompt, caller, conn, history=None, max_steps=MAX_STE
         contents.append(resp.candidates[0].content)
         parts = []
         for call in data_calls:
+            report(STEPS.get(call.name, "Working on it"))
             args = dict(call.args or {})
             if writes_blocked and call.name in WRITE_TOOLS:
                 result = {"ok": False, "error": "No booking changes can be made for this request."}

@@ -1,3 +1,4 @@
+import json
 import os
 
 import requests
@@ -42,11 +43,26 @@ if question := st.chat_input("Ask about visiting hours, doctors, appointments...
     st.session_state.pending = None
     headers = {"X-Demo-User": ROLES[role]} if ROLES[role] else {}
     try:
-        with st.spinner("Thinking (the first request can take a minute)..."):
-            r = requests.post(f"{API}/ask", headers=headers, timeout=120,
+        with st.status("Thinking (the first request can take a minute)...") as status:
+            r = requests.post(f"{API}/ask/stream", headers=headers, timeout=120, stream=True,
                               json={"question": question, "conversation_id": st.session_state.cid})
-        data = r.json()
-        if r.ok:
+            ok, code, data = r.ok, r.status_code, None
+            if ok:
+                for line in r.iter_lines():
+                    event = json.loads(line)
+                    if "status" in event:
+                        status.update(label=event["status"] + "...")
+                        st.write(event["status"])
+                    elif "result" in event:
+                        data = event["result"]
+                    else:
+                        ok, code, data = False, event["code"], {"detail": event["error"]}
+            else:
+                data = r.json()
+            status.update(label="Done", state="complete")
+        if data is None:
+            raise ValueError("no result")
+        if ok:
             st.session_state.cid = data["conversation_id"]
             st.session_state.pending = data.get("pending")
             pages = sorted({s["page"] for s in data["sources"]})
@@ -54,7 +70,7 @@ if question := st.chat_input("Ask about visiting hours, doctors, appointments...
         else:
             detail = data.get("detail")
             reply = detail if isinstance(detail, str) else "Please enter a longer question."
-            if r.status_code == 403:
+            if code == 403:
                 st.session_state.cid = None
     except (requests.RequestException, ValueError):
         reply = "The assistant is not reachable. Please try again in a minute."
